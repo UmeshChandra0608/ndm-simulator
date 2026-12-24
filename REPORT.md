@@ -1,246 +1,302 @@
-
 # Network Defense and Monitoring Simulation with Traffic Dataset Generation
+
+**Institution:** NIT Warangal (Academic Project)  
+**Repository:** https://github.com/UmeshChandra0608/ndm-simulator
+
+---
 
 ## 1. Abstract
 
-This project uses the NS-3 network simulator to create a small computer network, generate normal TCP and UDP traffic, simulate selected attack-like traffic patterns, and collect network measurements.
+This project uses the **NS-3** network simulator to model small IPv4 networks, generate normal TCP and UDP traffic alongside selected attack-like traffic patterns, collect genuine flow and ICMP statistics, export structured CSV datasets, replay actual packet events in **NetAnim**, and analyze the individual experiment datasets using Python (`pandas` and `matplotlib`).
 
-The simulation uses a four-node topology consisting of two client nodes, one router, and one server. NS-3 FlowMonitor is used to collect flow statistics for TCP and UDP traffic. ICMP measurements are collected separately using the Ping application report callback because the standard IPv4 FlowMonitor classifier did not produce ICMP flow records in this experiment.
+The project maintains **three clearly separated experiment groups**:
 
-The collected measurements are exported to CSV files and analyzed using Python, Pandas, and Matplotlib. Comparison graphs are generated for packet loss, throughput, recorded delay, and transmitted versus received packets.
+1. **Original four-node individual experiments** (`BASELINE`, `NORMAL`, `SYN_FLOOD`, `ICMP_FLOOD`, `PORT_SCAN`).
+2. **Original four-node concurrent `COMBINED` simulation**, running normal traffic and attack-like traffic simultaneously in one execution.
+3. **Enhanced eight-node `ENHANCED` demonstration**, assigning each of the six traffic generators its own dedicated source node and link into a central router and server for clearer visual inspection and per-source traffic attribution.
+
+FlowMonitor records TCP and UDP flow statistics. ICMP measurements are exported separately from the NS-3 `Ping` application `Report` callback because the standard IPv4 FlowMonitor classifier produced zero ICMP flow records in these experiments.
+
+---
 
 ## 2. Objectives
 
-- Create a network topology using NS-3.
-- Generate normal TCP and UDP network traffic.
-- Simulate selected attack-like traffic scenarios.
-- Collect packet and flow statistics.
-- Export simulation measurements into CSV datasets.
-- Analyze the datasets using Python and Pandas.
-- Generate graphs to compare the simulation scenarios.
+- Construct runnable, reproducible IPv4 topologies in NS-3.
+- Generate genuine TCP, UDP, and ICMP application traffic.
+- Simulate selected attack-like traffic patterns inside NS-3.
+- Measure packet counts, bytes, throughput, delay/RTT, and packet loss.
+- Export valid CSV datasets and FlowMonitor XML archives.
+- Visualize recorded packet events clearly in NetAnim.
+- Analyze and plot the individual experiments using Python, Pandas, and Matplotlib.
+- Document exact configurations, verified results, caveats, and limitations honestly.
 
-## 3. Software and Tools Used
+---
 
-| Component | Technology |
+## 3. Software and Tools
+
+| Component | Version / Detail |
 |---|---|
-| Operating system environment | Ubuntu 24.04 using WSL2 |
-| Host operating system | Windows 11 |
-| Network simulator | NS-3 |
-| Programming language | C++ |
-| Data analysis | Python 3 |
-| Data processing | Pandas |
-| Graph generation | Matplotlib |
-| Network measurement | FlowMonitor and Ping application report |
+| Host OS | Windows 11 |
+| Linux Environment | WSL2 — Ubuntu 24.04 (WSLg active for GUI playback) |
+| Network Simulator | NS-3 `3-dev` (commit `d747b263d`) |
+| Simulation Language | C++ |
+| Visualization Tool | NetAnim (Qt6 build, commit `8ea5b8b`, with local label-scaling fixes) |
+| Data Analysis | Python 3, Pandas (`2.1.4`), Matplotlib (`3.6.3`) |
+| Measurement Tools | NS-3 `FlowMonitor` and `Ping` `Report` trace callback |
+| Version Control | Git and GitHub |
 
-## 4. Network Topology
+---
 
-The simulation contains four nodes:
+## 4. Network Topologies
 
-- Node 0: TCP client.
-- Node 1: UDP client.
-- Node 2: Router.
-- Node 3: Server.
+All links in both topologies use `PointToPointHelper` configured with **`5 Mbps` data rate** and **`2 ms` propagation delay**. All simulations stop at **`12.0 s`** with server sinks active from `0.5 s` to `11.0 s` (`1.0 s` to `11.0 s` in `network-defense.cc`).
 
-The clients communicate with the server through the router.
+### 4.1 Original Four-Node Topology (`BASELINE`, `NORMAL`, `SYN_FLOOD`, `ICMP_FLOOD`, `PORT_SCAN`, `COMBINED`)
 
-### Network links
+- **Node 0:** TCP client / port-scan client (`10.1.1.1`)
+- **Node 1:** UDP client / ICMP client (`10.1.2.1`)
+- **Node 2:** Router (IPv4 global routing forwarding)
+- **Node 3:** Server (`10.1.3.2`) — sinks on TCP `:5000`, UDP `:6000`, and (in `COMBINED`) UDP flood `:6001`
 
-| Link | Subnet | Link capacity | Delay |
+| Link | Subnet | Data Rate | Delay |
 |---|---|---:|---:|
-| Node 0 – Router | 10.1.1.0/24 | 5 Mbps | 2 ms |
-| Node 1 – Router | 10.1.2.0/24 | 5 Mbps | 2 ms |
-| Router – Node 3 | 10.1.3.0/24 | 5 Mbps | 2 ms |
+| Node 0 ↔ Node 2 (Router) | `10.1.1.0/24` | 5 Mbps | 2 ms |
+| Node 1 ↔ Node 2 (Router) | `10.1.2.0/24` | 5 Mbps | 2 ms |
+| Node 2 (Router) ↔ Node 3 (Server) | `10.1.3.0/24` | 5 Mbps | 2 ms |
 
-The server uses TCP port 5000 and UDP port 6000.
+Diagram: `results/network_topology.png` (generated by `analysis/create_topology.py`).
 
-The topology diagram is available in:
+### 4.2 Enhanced Eight-Node Demonstration Topology (`ENHANCED`)
 
-`results/network_topology.png`
+To let an observer distinguish all six concurrent traffic streams directly in NetAnim without two clients sharing links, `source/network-defense-enhanced.cc` provides each traffic source with its own node and point-to-point link:
 
-## 5. Traffic Generation and Simulation Scenarios
+| Node ID | Role | IP Address | Link Subnet (to Node 6 Router) | Destination / Port |
+|---:|---|---|---|---|
+| 0 | Normal TCP client | `10.1.1.1` | `10.1.1.0/24` | `10.1.7.2` TCP `:5000` |
+| 1 | Normal UDP client | `10.1.2.1` | `10.1.2.0/24` | `10.1.7.2` UDP `:6000` |
+| 2 | TCP connection-attempt source | `10.1.3.1` | `10.1.3.0/24` | `10.1.7.2` TCP `:5000` |
+| 3 | ICMP Echo Request source | `10.1.4.1` | `10.1.4.0/24` | `10.1.7.2` ICMP |
+| 4 | UDP flood source | `10.1.5.1` | `10.1.5.0/24` | `10.1.7.2` UDP `:6001` |
+| 5 | TCP port scanner | `10.1.6.1` | `10.1.6.0/24` | `10.1.7.2` TCP `:5000–5019` |
+| 6 | Central router | `10.1.1.2–10.1.6.2`, `10.1.7.1` | Hub for all links | IPv4 forwarding |
+| 7 | Destination server | `10.1.7.2` | `10.1.7.0/24` | Sinks: TCP `:5000`, UDP `:6000`, UDP `:6001` |
 
-Five datasets were prepared: a baseline run and four experiment scenarios.
+Diagram: `results/enhanced_topology.png` (generated by `analysis/create_enhanced_topology.py`).
 
-Traffic is generated by NS-3 applications inside the simulated network. The CSV datasets contain measured simulation results rather than manually fabricated packet records.
+![Original four-node topology](results/network_topology.png)
 
-### 5.1 Baseline
+![Enhanced eight-node demonstration topology](results/enhanced_topology.png)
 
-The baseline simulation generates TCP and UDP traffic using the four-node network topology. TCP BulkSend and UDP OnOff applications generate traffic between the clients and server. These measurements provide a reference for comparison.
+---
 
-### 5.2 Normal Traffic
+## 5. Traffic Generation and Scenario Configurations
 
-The NORMAL scenario generates TCP BulkSend traffic from the TCP client and UDP OnOff traffic from the UDP client towards the server.
+All traffic is generated by genuine NS-3 applications (`BulkSendHelper`, `OnOffHelper`, `PingHelper`, and `PacketSinkHelper`).
 
-The NORMAL and BASELINE scenarios currently use equivalent configurations and produced identical summary measurements.
+| Scenario | Source File | Protocol / App | Port(s) | Packet Size / Rate / Count | Active Window |
+|---|---|---|---|---|---|
+| `BASELINE` | `network-defense.cc` | TCP `BulkSend` + UDP `OnOff` | TCP `:5000`, UDP `:6000` | TCP `1024 B` (`MaxBytes=0`); UDP `1024 B`, `1 Mbps` | `2.0–10.0 s` |
+| `NORMAL` | `network-defense-attacks.cc` / `-visual.cc` | TCP `BulkSend` + UDP `OnOff` | TCP `:5000`, UDP `:6000` | TCP `1024 B` (`MaxBytes=0`); UDP `1024 B`, `1 Mbps` | `2.0–10.0 s` |
+| `SYN_FLOOD` | `network-defense-attacks.cc` / `-visual.cc` | 20× short TCP `BulkSend` | TCP `:5000` | `MaxBytes=1` (`0.1 s` step) | `2.0 + i*0.1 s` to `8.0 s` |
+| `ICMP_FLOOD` | `network-defense-attacks.cc` / `-visual.cc` | NS-3 `Ping` Echo Request | ICMP | `1024 B` payload, `10 ms` interval, `Count=800` | `2.0–10.0 s` |
+| `PORT_SCAN` | `network-defense-attacks.cc` / `-visual.cc` | 20× short TCP `BulkSend` | TCP `:5000–5019` | `MaxBytes=1` (`0.2 s` step) | `2.0 + (p-5000)*0.2 s` to `8.0 s` |
+| `UDP_FLOOD` (standalone) | — | **Not implemented** as standalone | — | — | Runs inside `COMBINED` & `ENHANCED` only |
+| `COMBINED` (4-node) | `network-defense-combined.cc` | All 6 concurrent on Nodes 0–1 | TCP `:5000`, `:5000–5019`; UDP `:6000`, `:6001`; ICMP | Normal UDP `1 Mbps`; UDP flood `2 Mbps` (`1024 B`); Ping `1024 B`, `10 ms`, `Count=600`; 20× TCP (`0.1 s` step); 20× scan (`0.15 s` step) | Normal `2.0–10.0 s`; attack-like `3.0–9.0 s` / `8.5 s` |
+| `ENHANCED` (8-node) | `network-defense-enhanced.cc` | Same 6 concurrent on Nodes 0–5 | Same as `COMBINED` | Same as `COMBINED` | Same as `COMBINED` |
 
-### 5.3 SYN_FLOOD
+---
 
-This scenario creates 20 repeated TCP connection attempts using multiple short BulkSend application instances directed at server TCP port 5000. Each instance is configured for a short transmission.
+## 6. Attack-Pattern Implementation Details (Technical Accuracy)
 
-The attempts are started at intervals of approximately 0.1 seconds.
+- **`SYN_FLOOD`:** Implemented as 20 repeated short TCP `BulkSend` connection attempts (`MaxBytes=1`) targeting server TCP port `5000`. It is **not** a raw forged SYN packet flood and does **not** demonstrate operating-system TCP backlog exhaustion.
+- **`ICMP_FLOOD`:** Implemented using NS-3 `PingHelper` sending controlled ICMP Echo Requests (`1024 B` payload, `10 ms` interval).
+- **`UDP_FLOOD`:** Implemented using `OnOffHelper` sending constant `2 Mbps` UDP traffic (`1024 B` packets) to server port `6001`. It exists **only** inside the concurrent `COMBINED` and `ENHANCED` simulations, **not** as a standalone scenario.
+- **`PORT_SCAN`:** Implemented as sequential short TCP `BulkSend` connection attempts across destination ports `5000–5019`. It does **not** classify ports as open, closed, or filtered.
+- **IDS / Mitigation:** **Not implemented.** There is no intrusion detection system, automated traffic classifier, firewall rule, or blocking mechanism in this project.
 
-It represents a simplified SYN-flood-like traffic pattern. It does not implement a real operating-system TCP backlog exhaustion attack.
+---
 
-### 5.4 ICMP_FLOOD
+## 7. Data Collection and Measurement Formulas
 
-This scenario generates repeated ICMP Echo requests using the NS-3 Ping application.
+### 7.1 FlowMonitor vs. `PingReport`
 
-The experiment is configured for 800 packets, with a 1024-byte ICMP payload and a 10-millisecond interval. The Ping application report is used to export ICMP packet counts and round-trip-time measurements because FlowMonitor did not provide ICMP flow records in this experiment.
+- **TCP and UDP:** Measured by NS-3 `FlowMonitor` (`Ipv4FlowClassifier`). Each bidirectional TCP connection generates **two separate flow records** (client → server data flow and server → client ACK/control flow).
+- **ICMP:** Standard IPv4 FlowMonitor recorded **zero** ICMP flows (`network-defense-ICMP_FLOOD.flowmon` has `0` flows). ICMP statistics are therefore exported as a separate summary row with `flow_id = 0` from the `Ping` application `Report` callback.
+- **Do not blindly sum every CSV row** to represent unique client-to-server application packets without accounting for reverse TCP flows and the separate ICMP `PingReport` row.
 
-### 5.5 PORT_SCAN
+### 7.2 Formulas Used
 
-This scenario generates sequential TCP connection attempts from the client to server destination ports 5000 through 5019.
+- **Packet Loss (%):** `lost_packets / tx_packets × 100`
+  - For ICMP `PingReport`: `lost_packets = tx_packets - rx_packets`
+  - ICMP packet bytes: `1024 B payload + 8 B ICMP header + 20 B IPv4 header = 1052 B`
+- **Flow Throughput (Mbps):** `(rx_bytes × 8) / (duration_s × 1,000,000)`
+  - FlowMonitor `duration_s = timeLastRxPacket - timeFirstRxPacket`
+  - ICMP `duration_s = PingReport.m_duration`
+- **Delay (ms):**
+  - FlowMonitor: `(delaySum_s / rx_packets) × 1000` (**one-way** mean packet delay).
+  - ICMP `PingReport`: `m_rttAvg` (**round-trip time / RTT**, not one-way delay).
 
-The attempts are configured as short BulkSend application instances, started sequentially at intervals of approximately 0.2 seconds.
+### 7.3 Known Raw CSV Labeling Discrepancy (`BASELINE`)
 
-It represents a simplified port-scanning traffic pattern. The experiment records connection-attempt traffic; it does not independently determine or classify every port as open or closed.
+In `source/network-defense.cc` line 176, the CSV writer hardcodes `"NORMAL"` instead of `"BASELINE"` in the `scenario` column of `datasets/network-defense-baseline.csv`. To preserve the original source file and verified baseline dataset unchanged, this was **not** modified.
 
-## 6. Data Collection and Processing
+- `datasets/network-defense-baseline.csv` therefore contains `NORMAL` in its `scenario` column (and is byte-for-byte identical to `datasets/network-defense-NORMAL.csv`).
+- `analysis/analyze_network.py` explicitly assigns the `scenario` column from its dictionary key (`"BASELINE"`), so `results/combined_traffic_dataset.csv` and `results/scenario_summary.csv` accurately identify those rows as **`BASELINE`**.
+- This is a raw CSV labeling discrepancy only, not a corrupted simulation result.
 
-FlowMonitor was installed in the simulation to collect TCP and UDP flow statistics.
+---
 
-The collected fields include:
+## 8. Verified Experimental Results
 
-- Transmitted packets.
-- Received packets.
-- Lost packets.
-- Transmitted and received bytes.
-- Throughput.
-- Mean delay.
-- Packet loss percentage.
+All simulations were re-executed non-destructively during Stage 3 verification (`./ns3 run --no-build --cwd=/tmp/stage3_ns3 ...`), and **all 7 newly generated CSVs matched the stored `datasets/` files byte-for-byte**. All 7 `.flowmon` XMLs also matched their corresponding non-ICMP CSV packet sums exactly.
 
-ICMP measurements were exported separately from the Ping application report. The ICMP CSV record uses flow ID 0 to distinguish it from FlowMonitor flow records.
+### 8.1 Original Four-Node Individual Experiments (`results/scenario_summary.csv`)
 
-Python and Pandas were used to combine the scenario CSV files and calculate scenario-level summaries.
+| Scenario | CSV Rows | Tx Packets | Rx Packets | Lost Packets | Packet Loss (%) | Avg Flow Throughput (Mbps) | Avg Record Delay (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `BASELINE` | 3 | 11,622 | 11,618 | 4 | 0.034417% | 1.727266 | 66.128455 |
+| `NORMAL` | 3 | 11,622 | 11,618 | 4 | 0.034417% | 1.727266 | 66.128455 |
+| `ICMP_FLOOD` | 1 *(PingReport)* | 800 | 799 | 1 | 0.125000% | 0.840548 | 14.000000 *(RTT)* |
+| `SYN_FLOOD` | 40 *(20 fwd + 20 rev)* | 140 | 140 | 0 | 0.000000% | 0.125578 | 4.202134 |
+| `PORT_SCAN` | 40 *(20 fwd + 20 rev)* | 92 | 92 | 0 | 0.000000% | 0.006501 | 4.314827 |
 
-The following output files were generated:
+**Important interpretation notes:**
+- `BASELINE` and `NORMAL` use equivalent configurations and produce identical measurements.
+- `avg_flow_throughput_mbps` is an **arithmetic mean across exported flow records**, not aggregate network throughput.
+- `avg_record_delay_ms` is an **arithmetic mean across records**, and the `ICMP_FLOOD` value is **RTT**, whereas TCP/UDP values are one-way FlowMonitor mean delay.
+- Zero packet loss in `SYN_FLOOD` and `PORT_SCAN` reflects low packet volume on an uncongested 5 Mbps link, **not** attack detection or defense.
 
-- `results/combined_traffic_dataset.csv`
-- `results/scenario_summary.csv`
+### 8.2 Original Four-Node Concurrent `COMBINED` Simulation (`datasets/network-defense-COMBINED.csv`)
 
-## 7. Measurement Formulas
+- **85 CSV rows** = **84 FlowMonitor records** (82 TCP + 2 UDP; total `8,327 Tx / 8,099 Rx / 228 Lost`) + **1 separate ICMP `PingReport` row** (`flow_id = 0`).
+- Selected key records:
 
-### Throughput
+| Traffic Flow | Src → Dst : Port | Tx | Rx | Lost | Packet Loss (%) | Throughput (Mbps) | Delay / RTT (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Normal TCP (fwd, flow 1) | `10.1.1.1` → `10.1.3.2:5000` | 3,660 | 3,639 | 21 | 0.573770% | 2.075773 | 108.193957 |
+| Normal TCP (rev, flow 2) | `10.1.3.2:5000` → `10.1.1.1` | 1,991 | 1,991 | 0 | 0.000000% | 0.106894 | 4.238356 |
+| Normal UDP (flow 3) | `10.1.2.1` → `10.1.3.2:6000` | 976 | 976 | 0 | 0.000000% | 1.022929 | 123.556830 |
+| UDP Flood (flow 6) | `10.1.2.1` → `10.1.3.2:6001` | 1,464 | 1,257 | 207 | 14.139344% | 1.753101 | 177.175593 |
+| ICMP (`PingReport`, flow 0) | `10.1.2.1` → `10.1.3.2` | 600 | 585 | 15 | **2.500000%** | 0.820560 | 150.068376 *(RTT)* |
 
-Throughput is calculated as:
+### 8.3 Enhanced Eight-Node Demonstration (`datasets/network-defense-ENHANCED.csv`)
 
-Throughput (Mbps) = (Received Bytes × 8) / (Measurement Duration in seconds × 1,000,000)
+- **8 nodes, 7 links, 6 independent traffic sources.**
+- **85 CSV rows** = **84 FlowMonitor records** (82 TCP + 2 UDP; total `8,323 Tx / 8,097 Rx / 226 Lost`) + **1 separate ICMP `PingReport` row** (`flow_id = 0`).
+- Selected key records:
 
-### Packet Loss
+| Traffic Flow | Src → Dst : Port | Tx | Rx | Lost | Packet Loss (%) | Throughput (Mbps) | Delay / RTT (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Normal TCP (fwd, flow 1) | `10.1.1.1` → `10.1.7.2:5000` | 3,658 | 3,637 | 21 | 0.574084% | 2.074285 | 108.299053 |
+| Normal TCP (rev, flow 2) | `10.1.7.2:5000` → `10.1.1.1` | 1,989 | 1,989 | 0 | 0.000000% | 0.106516 | 4.236461 |
+| Normal UDP (flow 3) | `10.1.2.1` → `10.1.7.2:6000` | 976 | 976 | 0 | 0.000000% | 1.022981 | 123.696177 |
+| UDP Flood (flow 6) | `10.1.5.1` → `10.1.7.2:6001` | 1,464 | 1,259 | 205 | 14.002732% | 1.755459 | 177.749705 |
+| ICMP (`PingReport`, flow 0) | `10.1.4.1` → `10.1.7.2` | 600 | 585 | 15 | **2.500000%** | 0.820560 | 149.529915 *(RTT)* |
 
-Packet loss percentage is calculated as:
+*Note on ICMP loss rounding:* The NS-3 `Ping` console summary prints integer-truncated `2% packet loss` for `15 / 600`. The exact calculated packet loss (and the value exported in `datasets/network-defense-ENHANCED.csv` and `datasets/network-defense-COMBINED.csv`) is **`15 / 600 × 100 = 2.500000%`**.
 
-Packet Loss (%) = (Lost Packets / Transmitted Packets) × 100
+*Why `ENHANCED` differs slightly from `COMBINED`:* In `ENHANCED`, each source uses its own dedicated 5 Mbps / 2 ms link to the router instead of sharing the Node 0 and Node 1 links. Because congestion still occurs on the shared `router → server` bottleneck link (`10.1.7.0/24`), overall behavior is very similar while UDP flood loss shifts slightly (`14.002732%` vs. `14.139344%`) and ICMP RTT shifts slightly (`149.529915 ms` vs. `150.068376 ms`).
 
-### Mean Delay
+*Note on TCP record breakdown in both `COMBINED` and `ENHANCED`:* Besides normal TCP flows 1 and 2, there are 80 TCP flow records: 20 repeated attempts + 1 port-scan flow targeting port `5000` (21 forward + 21 reverse = 42 records) and 19 port-scan flows targeting ports `5001–5019` (19 forward + 19 reverse = 38 records), totaling 82 TCP records.
 
-For TCP and UDP FlowMonitor records, mean delay is obtained from the FlowMonitor delay measurements.
-
-For ICMP, the exported delay field represents average round-trip time (RTT), not one-way delay.
-
-## 8. Experimental Results
-
-The following table summarizes the measured results.
-
-| Scenario | Transmitted | Received | Lost | Packet loss |
-|---|---:|---:|---:|---:|
-| BASELINE | 11,622 | 11,618 | 4 | 0.034417% |
-| NORMAL | 11,622 | 11,618 | 4 | 0.034417% |
-| ICMP_FLOOD | 800 | 799 | 1 | 0.125000% |
-| SYN_FLOOD | 140 | 140 | 0 | 0.000000% |
-| PORT_SCAN | 92 | 92 | 0 | 0.000000% |
-
-### Additional observations
-
-- BASELINE and NORMAL produced identical measurements.
-- The ICMP experiment transmitted 800 packets and received 799.
-- The SYN_FLOOD experiment produced 40 TCP flow records, representing 20 forward and 20 reverse TCP flows.
-- The PORT_SCAN experiment also produced 40 TCP flow records, representing 20 forward and 20 reverse flows across the 20 destination ports.
-- Zero packet loss in the TCP attack-like scenarios does not mean that the traffic is harmless or that an attack was detected or prevented.
-
-The average throughput in the scenario summary is an arithmetic mean across exported measurement records. It is not the aggregate throughput of the entire network.
-
-The average recorded delay is also an arithmetic mean across records. ICMP RTT and FlowMonitor mean delay have different measurement meanings and should not be interpreted as directly equivalent.
+---
 
 ## 9. Graphical Analysis
 
-The following graphs were generated using Matplotlib:
+Python scripts in `analysis/` generate four comparison graphs from `results/scenario_summary.csv` (the **five individual four-node experiments only** — `COMBINED` and `ENHANCED` are intentionally kept separate):
 
-1. `results/packet_loss_comparison.png`
-2. `results/throughput_comparison.png`
-3. `results/delay_comparison.png`
-4. `results/packet_comparison.png`
+1. `results/packet_loss_comparison.png` — Packet loss (%) per scenario.
+2. `results/throughput_comparison.png` — Arithmetic mean per-record throughput (Mbps).
+3. `results/delay_comparison.png` — Arithmetic mean recorded delay (ms; caveat: `ICMP_FLOOD` is RTT).
+4. `results/packet_comparison.png` — Transmitted vs. received packet counts.
 
-These graphs provide visual comparisons of packet loss, average per-record throughput, recorded delay, and transmitted versus received packet counts.
+---
 
-The delay graph requires the measurement caveat described above because the ICMP value represents RTT.
+## 10. NetAnim Visualization
 
-### NetAnim Visualization
+All six animation XML traces in `visualization/` are valid `netanim-3.109` files containing genuine NS-3 packet events:
 
-The project also includes graphical playback of the NS-3 simulation using NetAnim.
+| XML File | Topology | Nodes / Links | Link Updates | Packet Events |
+|---|---|---:|---:|---:|
+| `network-defense-NORMAL-animation.xml` | 4-node | 4 / 3 | 0 | 23,240 |
+| `network-defense-ICMP_FLOOD-animation.xml` | 4-node | 4 / 3 | 0 | 3,200 |
+| `network-defense-SYN_FLOOD-animation.xml` | 4-node | 4 / 3 | 0 | 280 |
+| `network-defense-PORT_SCAN-animation.xml` | 4-node | 4 / 3 | 0 | 184 |
+| `network-defense-COMBINED-animation.xml` | 4-node | 4 / 3 | 0 | 18,826 |
+| `network-defense-enhanced-animation.xml` | 8-node | 8 / 7 | 7 | 18,820 |
 
-The separate visualization source file, `network-defense-visual.cc`, uses the NS-3 AnimationInterface to record node positions, network links, node descriptions, colors, and packet events.
+### Local NetAnim Visualization Fixes
 
-Four animation traces were generated and successfully opened and played in NetAnim:
+Two rendering bugs in the separate external NetAnim repository (`/home/vijay/netanim/src/`, commit `8ea5b8b`) were fixed locally (originals backed up in `/home/vijay/netanim/backups/`):
 
-- `network-defense-NORMAL-animation.xml`
-- `network-defense-SYN_FLOOD-animation.xml`
-- `network-defense-ICMP_FLOOD-animation.xml`
-- `network-defense-PORT_SCAN-animation.xml`
+1. **Node descriptions (`animnode.h`, `animnode.cpp`, `animatorscene.cpp`, `animatormode.cpp`):** Reduced font size to `7 pt` with black text and `1.0` document margin, and added `updateDescriptionPosition()` to position labels cleanly below each node circle instead of touching `bottomRight()`.
+2. **Link descriptions (`animlink.cpp`):** Fixed `font.setPointSize(2)` being drawn in unscaled scene coordinates (which created oversized diagonal text covering the 8-node scene). Link labels now render centered along each link midpoint at a constant `7 pt` screen size using rotation-invariant inverse view scaling (`1.0 / std::hypot(m11, m12)`).
 
-The visualized topology contains two client nodes, one router, and one server. Packet movement can be observed along the simulated links during playback.
+**Reproducibility note:** These NetAnim changes live in a locally modified NetAnim build **outside** this GitHub repository. Cloning this project repository alone does **not** automatically install the modified NetAnim build; the XML files remain standard `netanim-3.109` traces, but stock NetAnim displays oversized link descriptions on the zoomed-out 8-node view.
 
-NetAnim displays recorded simulation events; it is not a live network monitor and does not represent attacks against a real network.
+Both `network-defense-enhanced-animation.xml` and `network-defense-COMBINED-animation.xml` were verified via Qt6 offscreen rendering at `t = 0`, `t = 4.0 s`, and 75% zoom-out: **0 circle–label overlaps, 0 label–label overlaps**, clear node/link labels, and visible moving packet metadata (`ICMP: type=8 code=0`, `TCP:[SYN] S=0 A=0`).
 
-## 10. Limitations
+NetAnim replays recorded simulation events; it is **not** a live network monitor.
 
-- The experiments are simulations in NS-3, not attacks against a real network.
-- The SYN_FLOOD scenario represents repeated TCP connection attempts and does not reproduce actual operating-system backlog exhaustion.
-- The PORT_SCAN scenario records sequential TCP connection attempts but does not independently classify port states.
-- Standard IPv4 FlowMonitor did not produce ICMP flow records in this experiment. ICMP statistics were therefore exported separately using the Ping application report.
-- The ICMP delay value is average RTT, whereas TCP and UDP delay values come from FlowMonitor.
-- An intrusion detection system, attack classifier, and mitigation mechanism have not been implemented in this project.
-- BASELINE and NORMAL currently use equivalent configurations and have identical summary measurements.
+---
 
-## 11. Conclusion
+## 11. Limitations
 
-The project demonstrates the use of NS-3 to construct a network topology, generate TCP and UDP traffic, simulate selected attack-like traffic patterns, and collect network measurements.
+1. Simulations run entirely inside NS-3 — not against real hosts or networks.
+2. `SYN_FLOOD` simulates repeated short TCP connection attempts, not a raw forged SYN flood or OS backlog exhaustion.
+3. `UDP_FLOOD` is not implemented as a standalone scenario (it runs inside `COMBINED` and `ENHANCED`).
+4. `PORT_SCAN` attempts connections to ports `5000–5019` without classifying port states.
+5. No IDS, attack classifier, firewall, or automatic mitigation is implemented.
+6. Standard IPv4 FlowMonitor does not record ICMP flows here; ICMP is exported separately from `PingReport` (where delay is **RTT**, not one-way delay).
+7. `BASELINE` and `NORMAL` currently use equivalent configurations and produce identical results.
+8. `datasets/network-defense-baseline.csv` has `"NORMAL"` in its raw `scenario` column due to `source/network-defense.cc:176` (corrected in `results/combined_traffic_dataset.csv` and `results/scenario_summary.csv` by `analyze_network.py`).
+9. `network-defense-enhanced.cc` places Nodes 4 and 5 at negative Y coordinates (`-6.0`, `-12.0`), so NetAnim's optional `(0,0)`-origin grid sits below them; unchecking the grid button gives a clean canvas.
 
-The simulation results were exported into CSV datasets and analyzed using Python, Pandas, and Matplotlib. The generated graphs provide a visual comparison of the measured traffic characteristics across the scenarios.
+---
 
-This work provides a foundation for future network monitoring and defense experiments.
+## 12. Conclusion
 
-## 12. Future Enhancements
+This project delivers a verified, reproducible NS-3 simulation framework covering normal TCP/UDP traffic, attack-like traffic patterns, concurrent multi-flow congestion, valid FlowMonitor and ICMP `PingReport` CSV datasets, readable NetAnim packet-event playback, and Python-based visual analysis. All seven simulation scenarios reproduce their committed CSV datasets byte-for-byte.
 
-- Implement a more realistic TCP SYN-flood experiment.
-- Improve port-scan behavior and port-state analysis.
-- Add traffic classification and anomaly detection.
-- Explore intrusion detection and mitigation mechanisms.
-- Expand the network topology and test additional traffic patterns.
-- Evaluate the experiments under different bandwidth, delay, and traffic-load conditions.
+---
 
-## 13. Project Files
+## 13. Future Enhancements
 
-The submission package contains the following files and folders:
+- Implement a standalone `UDP_FLOOD` scenario.
+- Implement a lower-level TCP SYN-flood model (e.g., raw sockets or custom TCP state modeling).
+- Add explicit open/closed/filtered port-state reporting to `PORT_SCAN`.
+- Build a dedicated analysis script for `COMBINED` and `ENHANCED` separating forward TCP, reverse TCP, UDP, and ICMP `PingReport` rows.
+- Implement anomaly detection / intrusion detection (IDS) and rate-limiting mitigation on the router node.
+- Add varied link bandwidth, queue size, and delay experiments.
 
-### Simulation source code
+---
 
-- `source/network-defense.cc` — baseline simulation source.
-- `source/network-defense-attacks.cc` — traffic scenario simulation source.
-- `source/network-defense-visual.cc` — NetAnim visualization source.
+## 14. Execution Instructions
 
-### Simulation datasets
+See [README.md](README.md) for full prerequisites and setup steps, and [documentation/DEMO_GUIDE.md](documentation/DEMO_GUIDE.md) for the live professor demonstration sequence.
 
-- `datasets/` — five scenario CSV datasets and their FlowMonitor XML outputs.
-- `visualization/` — four NetAnim animation XML traces.
+```bash
+# Build all targets
+cd /home/vijay/network-simulation/ns-3
+./ns3 build network-defense network-defense-attacks network-defense-visual network-defense-combined network-defense-enhanced --jobs=2
 
-### Python analysis
+# Run safely into a temporary output directory
+mkdir -p /tmp/ndm-test
+./ns3 run --no-build --cwd=/tmp/ndm-test network-defense
+./ns3 run --no-build --cwd=/tmp/ndm-test "network-defense-attacks --scenario=NORMAL"
+./ns3 run --no-build --cwd=/tmp/ndm-test "network-defense-attacks --scenario=SYN_FLOOD"
+./ns3 run --no-build --cwd=/tmp/ndm-test "network-defense-attacks --scenario=ICMP_FLOOD"
+./ns3 run --no-build --cwd=/tmp/ndm-test "network-defense-attacks --scenario=PORT_SCAN"
+./ns3 run --no-build --cwd=/tmp/ndm-test network-defense-combined
+./ns3 run --no-build --cwd=/tmp/ndm-test network-defense-enhanced
 
-- `analysis/analyze_network.py` — dataset processing and summary generation.
-- `analysis/generate_graphs.py` — comparison graph generation.
-- `analysis/create_topology.py` — topology diagram generation.
+# Run Python analysis and generate diagrams/graphs
+cd /home/vijay/network-simulation/submission/Network-Defense-Project
+python3 analysis/analyze_network.py
+python3 analysis/generate_graphs.py
+python3 analysis/create_topology.py
+python3 analysis/create_enhanced_topology.py
 
-### Results and documentation
-
-- `results/` — combined dataset, scenario summary, graphs, and topology diagram.
-- `REPORT.md` — project report.
+# Launch patched NetAnim GUI
+/home/vijay/netanim/build/netanim
+```

@@ -4,6 +4,7 @@ from pathlib import Path
 
 # Project directories
 ROOT = Path(".")
+DATASETS = ROOT / "datasets"
 RESULTS = ROOT / "results"
 RESULTS.mkdir(exist_ok=True)
 
@@ -19,7 +20,7 @@ files = {
 frames = []
 
 for scenario, filename in files.items():
-    path = ROOT / filename
+    path = DATASETS / filename
 
     if not path.exists():
         raise FileNotFoundError(f"Missing dataset: {path}")
